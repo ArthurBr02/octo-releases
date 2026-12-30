@@ -3,6 +3,8 @@
 Octo is a local tool hub for coordinating AI coding sessions. This repository contains release
 downloads only; it does not contain Octo's source code, issues, or development history.
 
+Installation guides, in French: [INSTALL.md](INSTALL.md).
+
 Download the installer for your platform from the latest release:
 
 - macOS Apple Silicon: open `octo-client-vX.Y.Z-macos-arm64.dmg`, copy Octo to Applications, then
