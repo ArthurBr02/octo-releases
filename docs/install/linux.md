@@ -213,9 +213,65 @@ Ce qui ne marche pas :
 
 ## Relier un autre Octo à ce serveur
 
-Un poste (macOS, Windows, Linux) se relie au serveur par un tunnel SSH qu'Octo ouvre lui-même. Il faut d'abord que `ssh vous@serveur` marche depuis le poste, avec la clé d'hôte acceptée. Octo ne désactive jamais cette vérification.
+Un poste (macOS, Windows, Linux) se relie au serveur par un tunnel SSH qu'Octo ouvre lui-même. Il faut d'abord que `ssh vous@serveur` marche depuis le poste **sans rien demander**, avec la clé d'hôte acceptée. Octo ne désactive jamais cette vérification.
 
-1. Sur le serveur, avec le service : l'unité systemd garde `~/.ssh` en lecture seule, et un serveur doit y écrire. Ajoutez, **sur un serveur seulement**, ce complément dans `~/.config/systemd/user/octo-daemon.service.d/link.conf` :
+Les étapes, dans l'ordre : accès SSH, droit d'écrire `~/.ssh` sur le serveur, mode serveur, code et liaison, vérification, comptes partagés. La vue « Machines » de l'interface Pro donne les mêmes commandes, complétées avec vos noms. Elles se tapent dans **votre** terminal : une session d'Octo se voit refuser `octo link`. Les deux machines doivent avoir la même version d'Octo (`octo --version`).
+
+### 1. Accès SSH (sur le poste)
+
+Créez une clé seulement si vous n'en avez pas (macOS et Linux) :
+
+```bash
+[ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
+```
+
+Si la clé a une phrase de passe, chargez-la dans ssh-agent (`ssh-add ~/.ssh/id_ed25519`) : Octo ne peut pas la saisir.
+
+Déposez la clé publique sur le serveur :
+
+```bash
+ssh-copy-id vous@serveur
+```
+
+Si le serveur n'accepte pas de mot de passe (machine chez un hébergeur, OrbStack), `ssh-copy-id` échoue. Affichez la clé publique sur le poste :
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+```
+
+Puis, **depuis la console du serveur**, avec l'utilisateur de l'adresse, ajoutez-la (remplacez `PASTE_THE_PUBLIC_KEY`, gardez les guillemets) :
+
+```bash
+mkdir -p -m 0700 ~/.ssh && printf '\n%s\n' 'PASTE_THE_PUBLIC_KEY' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+```
+
+Connectez-vous une première fois : `ssh` demande d'accepter la clé d'hôte (répondez « yes »).
+
+```bash
+ssh vous@serveur hostname
+```
+
+Puis vérifiez que rien n'est plus demandé. Le nom du serveur doit s'afficher :
+
+```bash
+ssh -o BatchMode=yes vous@serveur hostname
+```
+
+« Permission denied » : la clé n'est pas sur le serveur, ou sa phrase de passe n'est pas dans ssh-agent.
+
+Sous Windows (PowerShell), il n'y a pas `ssh-copy-id` : créez la clé, affichez-la, ajoutez-la depuis la console du serveur comme ci-dessus. Une clé avec phrase de passe demande le service « OpenSSH Authentication Agent », puis `ssh-add`.
+
+```powershell
+if (!(Test-Path $env:USERPROFILE\.ssh\id_ed25519)) { ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\id_ed25519 }
+```
+
+```powershell
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub
+```
+
+### 2. Liaison
+
+1. Sur le serveur, avec le service (`systemctl --user is-active octo-daemon` répond `active` ; `install.sh --server` a déjà fait cette étape) : l'unité systemd garde `~/.ssh` en lecture seule, et un serveur doit y écrire. Ajoutez, **sur un serveur seulement**, ce complément dans `~/.config/systemd/user/octo-daemon.service.d/link.conf` :
 
    ```ini
    [Service]
@@ -247,11 +303,13 @@ Un poste (macOS, Windows, Linux) se relie au serveur par un tunnel SSH qu'Octo o
    octo link join vous@serveur --name mac
    ```
 
-3. Vérifiez la liaison, sur le poste puis sur le serveur.
+3. Vérifiez la liaison, sur le poste puis sur le serveur. Sur le poste, le tunnel doit être `up`.
 
    ```bash
-   octo link list
+   octo link status
    ```
+
+4. Associez les comptes partagés (voir plus bas), ou faites-le dans Pro : Settings > Accounts.
 
 - **Voir les machines** : `octo link status`, sur le serveur comme sur un poste, donne pour chaque machine son état (`reachable`, `stopped` après un arrêt propre, `unreachable` après 30 s de silence ; sur un poste, dès que ssh refuse le tunnel, ou 5 s après sa chute), son âge, sa version et sa charge. « unreachable, heard again » : la machine est de nouveau entendue, l'affichage suit dans les 30 s. Un état ancien est marqué « last known » et oublié après 7 jours ; après un redémarrage du serveur, il ne reste que le nom et la dernière fois vue. Une machine restée en version précédente d'Octo est signalée et n'a pas d'état en direct.
 - **Ce qui est écrit sur le serveur** : une ligne par machine dans `~/.ssh/authorized_keys`, sans shell, avec le seul port de liaison (47800 par défaut, `--port`) ; dans la base, l'empreinte du jeton.
